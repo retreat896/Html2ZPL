@@ -3,43 +3,64 @@ import LabelObject from '../../classes/LabelObject';
 import { snap } from '../../utils/resizeUtils';
 
 // --- Logic ---
-class GraphicObject extends LabelObject {
+export class GraphicObject extends LabelObject {
     constructor(props = {}) {
         super('graphic', props);
         this.shape = props.shape || 'box'; // box, circle, line, ellipse
         this.width = props.width || 100;
         this.height = props.height || 100;
         this.thickness = props.thickness || 1;
-        this.color = props.color || 'B'; // B=Black, W=White
+        this.color = props.color ?? ''; // Blank means ZPL supplied no explicit color
         this.rounding = props.rounding || 0; // 0-8, for box
         this.lineOrientation = props.lineOrientation || 'L'; // L=Left, R=Right, for line
+        this.filled = props.filled || false;
+        this.reverse = props.reverse || false;
     }
 
     toZPL(index) {
         let command = '';
+        const color = this.color;
+        const reversePrefix = this.reverse ? '^FR' : '';
+        const exportThickness = this.filled
+            ? Math.max(this.width, this.height)
+            : this.thickness;
 
         switch (this.shape) {
             case 'box':
                 // ^GBw,h,t,c,r
-                command = `^GB${this.width},${this.height},${this.thickness},${this.color},${this.rounding}`;
+                if (color) {
+                    command = `^GB${this.width},${this.height},${exportThickness},${color},${this.rounding}`;
+                } else if (this.rounding > 0) {
+                    command = `^GB${this.width},${this.height},${exportThickness},,${this.rounding}`;
+                } else {
+                    command = `^GB${this.width},${this.height},${exportThickness}`;
+                }
                 break;
             case 'circle':
                 // ^GCd,t,c
-                command = `^GC${this.width},${this.thickness},${this.color}`;
+                command = color
+                    ? `^GC${this.width},${this.filled ? this.width : this.thickness},${color}`
+                    : `^GC${this.width},${this.filled ? this.width : this.thickness}`;
                 break;
             case 'ellipse':
                 // ^GEw,h,t,c
-                command = `^GE${this.width},${this.height},${this.thickness},${this.color}`;
+                command = color
+                    ? `^GE${this.width},${this.height},${this.filled ? Math.max(this.width, this.height) : this.thickness},${color}`
+                    : `^GE${this.width},${this.height},${this.filled ? Math.max(this.width, this.height) : this.thickness}`;
                 break;
             case 'line':
                 // ^GDw,h,t,c,o
-                command = `^GD${this.width},${this.height},${this.thickness},${this.color},${this.lineOrientation}`;
+                command = color
+                    ? `^GD${this.width},${this.height},${this.thickness},${color},${this.lineOrientation}`
+                    : `^GD${this.width},${this.height},${this.thickness},,${this.lineOrientation}`;
                 break;
             default:
-                command = `^GB${this.width},${this.height},${this.thickness},${this.color},0`;
+                command = color
+                    ? `^GB${this.width},${this.height},${this.thickness},${color},0`
+                    : `^GB${this.width},${this.height},${this.thickness}`;
         }
 
-        return `^FX Graphic Object ID: ${this.id} Z:${index}\n^FO${this.x},${this.y}${command}^FS`;
+        return `^FX Graphic Object ID: ${this.id} Z:${index}\n^FO${this.x},${this.y}${reversePrefix}${command}^FS`;
     }
 
     getProps() {
@@ -51,6 +72,8 @@ class GraphicObject extends LabelObject {
             color: this.color,
             rounding: this.rounding,
             lineOrientation: this.lineOrientation,
+            filled: this.filled,
+            reverse: this.reverse,
         };
     }
 
@@ -223,9 +246,21 @@ class GraphicObject extends LabelObject {
                 type: 'select',
                 label: 'Color',
                 options: [
+                    { value: '', label: 'None' },
                     { value: 'B', label: 'Black' },
                     { value: 'W', label: 'White' },
                 ],
+            },
+            {
+                name: 'filled',
+                type: 'boolean',
+                label: 'Filled',
+                showIf: (obj) => obj.shape === 'box' || obj.shape === 'circle' || obj.shape === 'ellipse',
+            },
+            {
+                name: 'reverse',
+                type: 'boolean',
+                label: 'Reverse Print',
             },
             {
                 name: 'rounding',
@@ -251,15 +286,25 @@ class GraphicObject extends LabelObject {
 
 // --- Component ---
 export const GraphicComponent = ({ object }) => {
-    const { shape, width, height, thickness, color, rounding, lineOrientation } = object;
-    const borderColor = color === 'W' ? 'white' : 'black';
+    const { shape, width, height, thickness, color, rounding, lineOrientation, filled, reverse } = object;
+    // ZPL defaults missing graphic colors to black. Reverse print flips that
+    // effective field color to white.
+    const effectiveColor = reverse
+        ? (color === 'W' ? 'B' : color === 'B' ? 'W' : 'W')
+        : (color === '' ? 'B' : color);
+    const borderColor = effectiveColor === 'W' ? 'white' : effectiveColor === 'B' ? 'black' : null;
     
     const style = {
         width: `${width}px`,
         height: `${height}px`,
-        border: `${thickness}px solid ${borderColor}`,
         boxSizing: 'border-box',
     };
+
+    if (filled) {
+        if (borderColor) style.backgroundColor = borderColor;
+    } else if (borderColor) {
+        style.border = `${thickness}px solid ${borderColor}`;
+    }
 
     if (shape === 'box') {
         if (rounding > 0) {

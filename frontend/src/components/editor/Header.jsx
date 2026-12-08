@@ -4,11 +4,14 @@ import { Link } from 'react-router-dom';
 import { IconAdjustmentsHorizontal } from '@tabler/icons-react';
 import { useProject } from '../../context/ProjectContext';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import LoginModal from '../common/LoginModal';
+import { getFileKind } from '../../utils/fileFormatUtils';
 
 export default function Header({ toggleLeftSidebar, density, setDensity }) {
-    const { project, setIsPreviewOpen, loadProject, saveStatus } = useProject();
+    const { project, setIsPreviewOpen, loadProject, importAssetFile, saveStatus } = useProject();
     const { user, logout } = useAuth();
+    const { addToast } = useToast();
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const mobileMenuRef = useRef(null);
@@ -30,9 +33,29 @@ export default function Header({ toggleLeftSidebar, density, setDensity }) {
         setIsPreviewOpen(true);
     };
 
+    const handleImportFile = async (file, closeMenu = false) => {
+        if (!file) return;
+        const kind = getFileKind(file);
+
+        if (kind === 'zpl') {
+            const reader = new FileReader();
+            reader.onload = (event) => loadProject(event.target.result, file.name);
+            reader.readAsText(file);
+        } else {
+            const result = await importAssetFile(file);
+            if (!result.success) {
+                addToast(result.error || 'Failed to import file', 'error');
+            } else {
+                addToast(result.notice || `${kind === 'pdf' ? 'PDF' : 'Image'} imported into the active label`, 'success');
+            }
+        }
+
+        if (closeMenu) setIsMobileMenuOpen(false);
+    };
+
     return (
         <>
-            <header className="flex items-center justify-between h-16 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 shrink-0">
+            <header className="grid grid-cols-[1fr_auto_1fr] items-center h-16 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 shrink-0">
                 {/* Left Side: Hamburger (mobile) */}
                 <div className="flex items-center gap-3">
                     <button id="hamburger-btn" onClick={toggleLeftSidebar} className="lg:hidden p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -47,8 +70,34 @@ export default function Header({ toggleLeftSidebar, density, setDensity }) {
                     </Link>
                 </div>
 
+                {/* Center: Google Docs-style save state */}
+                <div className="justify-self-center text-xs font-medium min-w-[96px] text-center">
+                    {user && project && project.id ? (
+                        saveStatus === 'saving' ? (
+                            <span className="inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
+                                <i className="fa-solid fa-circle-notch fa-spin text-brand-500"></i>
+                                Saving
+                            </span>
+                        ) : saveStatus === 'saved' ? (
+                            <span className="inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
+                                <i className="fa-solid fa-check text-green-500"></i>
+                                Saved
+                            </span>
+                        ) : saveStatus === 'unsaved' ? (
+                            <span className="text-gray-400 dark:text-gray-500">Unsaved</span>
+                        ) : saveStatus === 'error' ? (
+                            <span className="inline-flex items-center gap-1.5 text-red-500">
+                                <i className="fa-solid fa-circle-exclamation"></i>
+                                Error
+                            </span>
+                        ) : null
+                    ) : (
+                        <span className="text-gray-400 dark:text-gray-500">Local</span>
+                    )}
+                </div>
+
                 {/* Right Side: Actions + User */}
-                <div id="rightPanel" className="flex items-center gap-4">
+                <div id="rightPanel" className="justify-self-end flex items-center gap-2">
                     <div className="hidden xl:block">
                         <SegmentedControl
                             size="xs"
@@ -87,64 +136,27 @@ export default function Header({ toggleLeftSidebar, density, setDensity }) {
                             </Menu.Dropdown>
                         </Menu>
                     </div>
-                    {/* Save Status Indicator */}
-                    {user && project && project.id && (
-                        <div className="mr-2 text-xs font-medium flex items-center gap-1.5 min-w-[80px] justify-end">
-                            {saveStatus === 'saving' && (
-                                <>
-                                    <i className="fa-solid fa-circle-notch fa-spin text-brand-500"></i>
-                                    <span className="text-gray-500 dark:text-gray-400">Saving...</span>
-                                </>
-                            )}
-                            {saveStatus === 'saved' && (
-                                <>
-                                    <i className="fa-solid fa-check text-green-500"></i>
-                                    <span className="text-gray-500 dark:text-gray-400">Saved</span>
-                                </>
-                            )}
-                            {saveStatus === 'unsaved' && <span className="text-gray-400 dark:text-gray-500">Unsaved</span>}
-                            {saveStatus === 'error' && (
-                                <>
-                                    <i className="fa-solid fa-circle-exclamation text-red-500"></i>
-                                    <span className="text-red-500">Error</span>
-                                </>
-                            )}
-                        </div>
-                    )}
                     {/* Desktop Actions */}
                     <div className="hidden lg:flex items-center gap-3">
 
 
                         <button
                             onClick={handlePreview}
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                                <circle cx="12" cy="12" r="3"></circle>
-                            </svg>
-                            Preview ZPL
+                            className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600"
+                            title="Export label"
+                            aria-label="Export label">
+                            <i className="fa-solid fa-download"></i>
                         </button>
 
                         <label
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600 cursor-pointer"
-                            title="Import a ZPL File">
+                            className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600 cursor-pointer"
+                            title="Import ZPL, PNG, or PDF"
+                            aria-label="Import ZPL, PNG, or PDF">
                             <i className="fa-solid fa-upload"></i>
-                            Import
                             <input
                                 type="file"
-                                accept=".zpl,.txt"
                                 className="hidden"
-                                onChange={(e) => {
-                                    const file = e.target.files[0];
-                                    if (file) {
-                                        const reader = new FileReader();
-                                        reader.onload = (ev) => {
-                                            loadProject(ev.target.result);
-                                        };
-                                        reader.readAsText(file);
-                                        e.target.value = null; // Reset input
-                                    }
-                                }}
+                                onChange={(e) => handleImportFile(e.target.files[0]).finally(() => { e.target.value = null; })}
                             />
                         </label>
 
@@ -191,32 +203,19 @@ export default function Header({ toggleLeftSidebar, density, setDensity }) {
                                         handlePreview();
                                         setIsMobileMenuOpen(false);
                                     }}
-                                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                                        <circle cx="12" cy="12" r="3"></circle>
-                                    </svg>
-                                    Preview ZPL
+                                    className="w-full h-10 flex items-center justify-center text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    title="Export label"
+                                    aria-label="Export label">
+                                    <i className="fa-solid fa-download"></i>
                                 </button>
-                                <label className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2 cursor-pointer">
-                                    <i className="fa-solid fa-upload w-4 text-center"></i>
-                                    Import
+                                <label className="w-full h-10 flex items-center justify-center text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"
+                                    title="Import ZPL, PNG, or PDF"
+                                    aria-label="Import ZPL, PNG, or PDF">
+                                    <i className="fa-solid fa-upload"></i>
                                     <input
                                         type="file"
-                                        accept=".zpl,.txt"
                                         className="hidden"
-                                        onChange={(e) => {
-                                            const file = e.target.files[0];
-                                            if (file) {
-                                                const reader = new FileReader();
-                                                reader.onload = (ev) => {
-                                                    loadProject(ev.target.result);
-                                                };
-                                                reader.readAsText(file);
-                                                e.target.value = null; // Reset input
-                                                setIsMobileMenuOpen(false);
-                                            }
-                                        }}
+                                        onChange={(e) => handleImportFile(e.target.files[0], true).finally(() => { e.target.value = null; })}
                                     />
                                 </label>
 

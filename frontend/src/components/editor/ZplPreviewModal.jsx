@@ -2,10 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useProject } from '../../context/ProjectContext';
 import { zplToBase64Async } from 'zpl-renderer-js';
 import { useToast } from '../../context/ToastContext';
+import { downloadPdf, downloadPng } from '../../utils/fileFormatUtils';
 
 export default function ZplPreviewModal() {
-    const { isPreviewOpen, setIsPreviewOpen, generateZPL, activeLabelId, activeLabel, saveProject } = useProject();
+    const { project, isPreviewOpen, setIsPreviewOpen, generateZPL, activeLabelId, activeLabel, saveProject } = useProject();
     const { addToast } = useToast();
+    const projectName = project?.metadata?.name || 'label';
     const [zplCode, setZplCode] = useState('');
     const [imageUrl, setImageUrl] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -108,6 +110,28 @@ export default function ZplPreviewModal() {
                 {/* Footer */}
                 <div className="px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 flex justify-end gap-3">
                     <button
+                        onClick={() => downloadPng(imageUrl, projectName)}
+                        disabled={!imageUrl}
+                        title="Download PNG"
+                        aria-label="Download PNG"
+                        className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
+                        <i className="fa-solid fa-file-image"></i>
+                    </button>
+                    <button
+                        onClick={async () => {
+                            if (!activeLabel || !imageUrl) return;
+                            const { width, height, unit } = activeLabel.settings;
+                            const widthMm = unit === 'inch' ? width * 25.4 : width;
+                            const heightMm = unit === 'inch' ? height * 25.4 : height;
+                            await downloadPdf(imageUrl, widthMm, heightMm, projectName);
+                        }}
+                        disabled={!imageUrl}
+                        title="Download PDF"
+                        aria-label="Download PDF"
+                        className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
+                        <i className="fa-solid fa-file-pdf"></i>
+                    </button>
+                    <button
                         onClick={async () => {
                             try {
                                 await navigator.clipboard.writeText(zplCode);
@@ -117,17 +141,18 @@ export default function ZplPreviewModal() {
                             }
                         }}
                         disabled={!zplCode}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
+                        title="Copy ZPL"
+                        aria-label="Copy ZPL"
+                        className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
                         <i className="fa-regular fa-copy"></i>
-                        Copy ZPL
                     </button>
                     <button
                         onClick={saveProject}
                         disabled={!zplCode}
                         title="Download the label as a .zpl file (re-importable)"
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
+                        aria-label="Download ZPL"
+                        className="w-10 h-10 inline-flex items-center justify-center bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">
                         <i className="fa-solid fa-download"></i>
-                        Download ZPL
                     </button>
                     <button onClick={() => setIsPreviewOpen(false)} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700">
                         Close

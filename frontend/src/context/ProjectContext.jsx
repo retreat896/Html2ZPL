@@ -2,9 +2,10 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from './AuthContext';
 import ObjectRegistry from '../classes/ObjectRegistry';
-import { getZplCoordinates, getLabelDimensionsInDots } from '../utils/zplMath';
-import { parseZPL } from '../utils/zplParser';
+import { getZplCoordinates, getLabelDimensionsInDots, convertDotsToPixels } from '../utils/zplMath';
+import { parseZPLLabels } from '../utils/zplParser';
 import { generateThumbnails } from '../utils/thumbnailUtils';
+import { getFileKind, readFileAsDataUrl, renderPdfFirstPage } from '../utils/fileFormatUtils';
 
 const ProjectContext = createContext();
 
@@ -295,7 +296,21 @@ export const ProjectProvider = ({ children }) => {
         setProject((prev) => {
             const updatedLabels = prev.labels.map((label) => {
                 if (label.id === labelId) {
-                    return { ...label, settings: { ...label.settings, ...newSettings } };
+                    const next = { ...label.settings, ...newSettings };
+                    if (next.width !== undefined) {
+                        const width = Number(next.width);
+                        next.width = Number.isFinite(width) ? Math.max(0.1, Math.min(100, width)) : label.settings.width;
+                    }
+                    if (next.height !== undefined) {
+                        const height = Number(next.height);
+                        next.height = Number.isFinite(height) ? Math.max(0.1, Math.min(100, height)) : label.settings.height;
+                    }
+                    if (next.dpmm !== undefined) {
+                        const dpmm = Number(next.dpmm);
+                        next.dpmm = [6, 8, 12, 24].includes(dpmm) ? dpmm : label.settings.dpmm;
+                    }
+                    if (!['inch', 'mm'].includes(next.unit)) next.unit = 'inch';
+                    return { ...label, settings: next };
                 }
                 return label;
             });
@@ -601,7 +616,72 @@ export const ProjectProvider = ({ children }) => {
         URL.revokeObjectURL(url);
     };
 
-    const loadProject = (fileText) => {
+    const importAssetFile = async (file) => {
+        if (!activeLabel) return { success: false, error: 'No active label' };
+
+        const kind = getFileKind(file);
+        if (kind === 'zpl') return { success: false, error: 'ZPL files must use text import' };
+
+        try {
+            let dataUrl;
+            let pageCount = 1;
+            if (kind === 'pdf') {
+                const rendered = await renderPdfFirstPage(file);
+                dataUrl = rendered.dataUrl;
+                pageCount = rendered.pageCount;
+            } else {
+                dataUrl = await readFileAsDataUrl(file);
+            }
+
+            const image = await new Promise((resolve, reject) => {
+                const element = new Image();
+                element.onload = () => resolve(element);
+                element.onerror = () => reject(new Error('Failed to decode image'));
+                element.src = dataUrl;
+            });
+
+            const { width: labelDotsWidth, height: labelDotsHeight } = getLabelDimensionsInDots(
+                activeLabel.settings.width,
+                activeLabel.settings.height,
+                activeLabel.settings.dpmm,
+                activeLabel.settings.unit
+            );
+            const labelWidth = convertDotsToPixels(labelDotsWidth, activeLabel.settings.dpmm, activeLabel.settings.unit);
+            const labelHeight = convertDotsToPixels(labelDotsHeight, activeLabel.settings.dpmm, activeLabel.settings.unit);
+            const fit = Math.min(
+                1,
+                (labelWidth * 0.5) / image.naturalWidth,
+                (labelHeight * 0.5) / image.naturalHeight
+            );
+            const width = Math.max(1, Math.round(image.naturalWidth * fit));
+            const height = Math.max(1, Math.round(image.naturalHeight * fit));
+            const x = Math.max(0, Math.round((labelWidth - width) / 2));
+            const y = Math.max(0, Math.round((labelHeight - height) / 2));
+
+            addObject('image', {
+                src: dataUrl,
+                fileId: file.name,
+                width,
+                height,
+                x,
+                y,
+            });
+
+            return {
+                success: true,
+                kind,
+                pageCount,
+                notice: kind === 'pdf' && pageCount > 1
+                    ? `Imported the first PDF page; ${pageCount - 1} additional page${pageCount - 1 === 1 ? '' : 's'} were not added.`
+                    : null,
+            };
+        } catch (error) {
+            console.error('Failed to import image/PDF:', error);
+            return { success: false, error: error.message || 'Failed to import file' };
+        }
+    };
+
+    const loadProject = (fileText, fileName = '') => {
         try {
             const match = fileText.match(/HEADER:HTML2ZPL:DATA:START:(.*?):END/);
             if (match && match[1]) {
@@ -622,45 +702,33 @@ export const ProjectProvider = ({ children }) => {
                     setActiveLabelId(finalProject.labels[0].id);
                 }
             } else {
-                // Fallback: Parse ZPL commands
+                // Fallback: Parse raw ZPL commands or labeled Html2ZPL exports
                 console.log('No embedded data found, attempting to parse ZPL...');
-
-                // We need to determine settings from the ZPL if possible, or use defaults/current
-                // For now, we'll use the current active label's settings or defaults
-                // Ideally, we should parse ^PW and ^LL to guess dimensions
-
-                // Simple regex to find ^PW and ^LL
-                const pwMatch = fileText.match(/\^PW(\d+)/);
-                const llMatch = fileText.match(/\^LL(\d+)/);
-
                 let settings = { ...DEFAULT_LABEL_SETTINGS };
-
-                // If we have an active label, use its settings as a base
                 if (activeLabel) {
                     settings = { ...activeLabel.settings };
                 }
+                const importedLabels = parseZPLLabels(fileText, settings);
+                const labelsWithObjects = importedLabels.filter((label) => label.objects.length > 0);
 
-                // If we found dimensions in ZPL, we might want to update settings,
-                // but converting back from dots to inches/mm without knowing the original unit/dpmm is tricky.
-                // For now, we will rely on the provided settings for coordinate conversion.
-
-                const objects = parseZPL(fileText, settings);
-
-                if (objects.length > 0) {
-                    // Create a new label with these objects
-                    const newLabel = {
+                if (labelsWithObjects.length > 0) {
+                    const baseName = fileName
+                        ? fileName.replace(/\.[^/.]+$/, '').trim()
+                        : '';
+                    const newLabels = labelsWithObjects.map((label, index) => ({
                         id: uuidv4(),
-                        name: 'Imported Label',
-                        settings: settings,
-                        objects: objects,
-                    };
-
+                        name: baseName
+                            ? (labelsWithObjects.length > 1 ? `${baseName} ${index + 1}` : baseName)
+                            : label.name,
+                        settings: label.settings,
+                        objects: label.objects,
+                    }));
                     setProject((prev) => ({
                         ...prev,
-                        labels: [...prev.labels, newLabel],
+                        labels: [...prev.labels, ...newLabels],
                     }));
-                    setActiveLabelId(newLabel.id);
-                    alert('Imported ZPL as a new label. Note: Some settings may need adjustment.');
+                    setActiveLabelId(newLabels[0].id);
+                    alert(`Imported ${newLabels.length} ZPL label${newLabels.length === 1 ? '' : 's'} into the editor.`);
                 } else {
                     alert('No recognized objects found in ZPL file.');
                 }
@@ -796,6 +864,7 @@ export const ProjectProvider = ({ children }) => {
                 generateZPL,
                 saveProject,
                 loadProject,
+                importAssetFile,
                 fetchProjects,
                 saveToCloud,
                 loadFromCloud,

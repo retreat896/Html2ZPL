@@ -15,7 +15,8 @@ export class LineObject extends LabelObject {
         this.lineHeight = props.lineHeight ?? (legacyVertical ? props.length || 150 : 0);
         this.slope = props.slope || 'down'; // down = "\", up = "/"
         this.thickness = props.thickness || 3;
-        this.color = props.color || 'B';
+        this.color = props.color ?? '';
+        this.reverse = props.reverse || false;
         this.width = props.width || 0;
         this.height = props.height || 0;
     }
@@ -34,15 +35,23 @@ export class LineObject extends LabelObject {
 
     toZPL(index) {
         const { lineWidth, lineHeight, thickness, color } = this;
+        const zplColor = color;
+        const reversePrefix = this.reverse ? '^FR' : '';
         let command;
         if (lineHeight === 0) {
-            command = `^GB${lineWidth},${thickness},${thickness},${color},0`;
+            command = zplColor
+                ? `^GB${lineWidth},${thickness},${thickness},${zplColor},0`
+                : `^GB${lineWidth},${thickness},${thickness}`;
         } else if (lineWidth === 0) {
-            command = `^GB${thickness},${lineHeight},${thickness},${color},0`;
+            command = zplColor
+                ? `^GB${thickness},${lineHeight},${thickness},${zplColor},0`
+                : `^GB${thickness},${lineHeight},${thickness}`;
         } else {
-            command = `^GD${lineWidth},${lineHeight},${thickness},${color},${this.slope === 'up' ? 'R' : 'L'}`;
+            command = zplColor
+                ? `^GD${lineWidth},${lineHeight},${thickness},${zplColor},${this.slope === 'up' ? 'R' : 'L'}`
+                : `^GD${lineWidth},${lineHeight},${thickness},,${this.slope === 'up' ? 'R' : 'L'}`;
         }
-        return `^FX Line Object ID: ${this.id} Z:${index}\n^FO${this.x},${this.y}${command}^FS`;
+        return `^FX Line Object ID: ${this.id} Z:${index}\n^FO${this.x},${this.y}${reversePrefix}${command}^FS`;
     }
 
     getProps() {
@@ -52,6 +61,7 @@ export class LineObject extends LabelObject {
             slope: this.slope,
             thickness: this.thickness,
             color: this.color,
+            reverse: this.reverse,
         };
     }
 
@@ -110,11 +120,13 @@ export class LineObject extends LabelObject {
                 showIf: (obj) => obj.lineWidth > 0 && obj.lineHeight > 0,
             },
             { name: 'thickness', type: 'number', label: 'Thickness', min: 1 },
+            { name: 'reverse', type: 'boolean', label: 'Reverse Print' },
             {
                 name: 'color',
                 type: 'select',
                 label: 'Color',
                 options: [
+                    { value: '', label: 'None' },
                     { value: 'B', label: 'Black' },
                     { value: 'W', label: 'White' },
                 ],
@@ -126,7 +138,11 @@ export class LineObject extends LabelObject {
 // --- Component ---
 export const LineComponent = ({ object }) => {
     const { lineWidth, lineHeight, thickness, slope } = object;
-    const color = object.color === 'W' ? 'white' : 'black';
+    // ZPL defaults missing line/box colors to black. Reverse print flips it.
+    const effectiveColor = object.reverse
+        ? (object.color === 'W' ? 'B' : object.color === 'B' ? 'W' : 'W')
+        : (object.color === '' ? 'B' : object.color);
+    const color = effectiveColor === 'W' ? 'white' : effectiveColor === 'B' ? 'black' : null;
 
     if (lineWidth === 0 || lineHeight === 0) {
         return <div style={{ width: `${lineWidth || thickness}px`, height: `${lineHeight || thickness}px`, backgroundColor: color }} />;

@@ -73,7 +73,6 @@ See [Live Demo](https://html2zpl.vercel.app/) for the current working example of
 - Add and position labels on a canvas **(Implemented)**
 - Edit label properties: size, position, options **(Implemented)**
 - Live label preview with update on change **(Implemented)**
-- Toggle preview modes (on-save / on-change) **(Not Implemented)**
 
 ### Item Management
 ![Implemented](https://img.shields.io/badge/Status-Implemented-blue?style=flat) 
@@ -84,8 +83,12 @@ See [Live Demo](https://html2zpl.vercel.app/) for the current working example of
 ### Import & Export
 ![Implemented](https://img.shields.io/badge/Status-Implemented-blue?style=flat)  
 - Import ZPL files (parse & render) **(Implemented)**
+- Import ZPL from any file type **(Implemented)**
+- Paste raw ZPL text while the label canvas is focused **(Implemented)**
+- Import PNG and PDF files as image objects **(Implemented)**
 - Export labels to ZPL: copy or download from the ZPL preview **(Implemented)**
-- Support multiple file formats **(Not Implemented)** 
+- Export rendered labels to PNG and PDF **(Implemented)**
+- Support multiple ZPL labels in one imported file **(Implemented)**
 
 ### ZPL Elements
 ![Status: Implemented](https://img.shields.io/badge/Status-Implemented-blue?style=flat)  

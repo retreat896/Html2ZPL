@@ -2,17 +2,21 @@ import React, { useState, useRef, useEffect } from 'react';
 import clsx from 'clsx';
 import { IconBarcode, IconLine, IconPointer } from '@tabler/icons-react';
 import { useProject } from '../../context/ProjectContext';
+import { useToast } from '../../context/ToastContext';
 import ObjectRegistry from '../../classes/ObjectRegistry';
 
 import { DISPLAY_DPI } from '../../constants/editor';
 import { zplToBase64Async } from 'zpl-renderer-js';
 import { getLabelDimensionsInDots, getZplCoordinates } from '../../utils/zplMath';
+import { parseZPLLabels } from '../../utils/zplParser';
+import { v4 as uuidv4 } from 'uuid';
 
 // Smaller drags (in label px) count as a click and use default sizes.
 const MIN_CREATE_DRAG = 4;
 
 export default function Editor() {
-    const { activeLabel, activeLabelId, addObject, deleteObject, selectedObjectId, setSelectedObjectId, updateObject, reorderObject, editorSettings, setEditorSettings, templateValues } = useProject();
+    const { setProject, activeLabel, activeLabelId, addObject, deleteObject, selectedObjectId, setSelectedObjectId, updateObject, reorderObject, editorSettings, setEditorSettings, templateValues } = useProject();
+    const { addToast } = useToast();
     const [activeTool, setActiveTool] = useState('pointer');
     const [zoomLevel, setZoomLevel] = useState(1);
     const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
@@ -39,7 +43,11 @@ export default function Editor() {
     // Each object gets an independent printer-rendered layer.
     const [objectPreviews, setObjectPreviews] = useState({});
     const objectPreviewsRef = useRef({});
+    const previewLabelSignatureRef = useRef(null);
     const previewGenerationRef = useRef(0);
+    const [graphicsPreview, setGraphicsPreview] = useState(null);
+    const graphicsPreviewRef = useRef(null);
+    const graphicsPreviewGenerationRef = useRef(0);
     // Kept outside previews so the correction still applies while previews are hidden during drags.
     const [textCalibrations, setTextCalibrations] = useState({});
     const [objectSnapshots, setObjectSnapshots] = useState({});
@@ -150,6 +158,62 @@ export default function Editor() {
         if (activeTool === 'pointer') {
             setSelectedObjectId(null);
         }
+        labelCanvasRef.current?.focus();
+    };
+
+    const handlePaste = (event) => {
+        const activeTag = document.activeElement?.tagName;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || document.activeElement?.isContentEditable) {
+            return;
+        }
+
+        const text = event.clipboardData?.getData('text/plain')?.trim();
+        if (!text || !/(?:\^XA|\^FO|\^A.|^B(?:C|3|Q|X)|\^GB|\^GD|\^GC|\^GE)/i.test(text)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const importedLabels = parseZPLLabels(text, activeLabel?.settings);
+        const labelsWithObjects = importedLabels.filter((label) => label.objects.length > 0);
+        if (labelsWithObjects.length === 0) {
+            addToast('No supported ZPL objects found to paste.', 'warning');
+            return;
+        }
+
+        setProject((prev) => {
+            if (!activeLabelId) return prev;
+
+            const firstLabel = labelsWithObjects[0];
+            const updatedLabels = prev.labels.map((label) =>
+                label.id === activeLabelId
+                    ? {
+                        ...label,
+                        settings: firstLabel.settings,
+                        objects: firstLabel.objects,
+                    }
+                    : label
+            );
+
+            const additionalLabels = labelsWithObjects.slice(1).map((label, index) => ({
+                id: uuidv4(),
+                name: `Pasted Label ${index + 1}`,
+                settings: label.settings,
+                objects: label.objects,
+            }));
+
+            return {
+                ...prev,
+                labels: [...updatedLabels, ...additionalLabels],
+            };
+        });
+
+        setSelectedObjectId(null);
+        addToast(
+            `Pasted ${labelsWithObjects.length} ZPL label${labelsWithObjects.length === 1 ? '' : 's'} into the editor.`,
+            'success'
+        );
     };
 
     const getLabelPoint = (e) => {
@@ -279,10 +343,6 @@ export default function Editor() {
 
         setObjDimensions({ width, height });
 
-        if (Math.abs((objDimensions.width || 0) - width) > 1 || Math.abs((objDimensions.height || 0) - height) > 1) {
-            updateObject(objId, { width, height });
-        }
-
         setSelectedObjectId(objId);
         setIsDraggingObj(true);
         setDragStartPos({ x: e.clientX, y: e.clientY });
@@ -371,11 +431,6 @@ export default function Editor() {
                             return;
                         }
 
-                        // Update selected object dimensions state for dragging/resizing logic
-                        if (objectId === selectedObjectId) {
-                            setObjDimensions({ width: finalWidth, height: finalHeight });
-                        }
-
                         const diffW = Math.abs((currentObj.width || 0) - finalWidth);
                         const diffH = Math.abs((currentObj.height || 0) - finalHeight);
 
@@ -391,7 +446,7 @@ export default function Editor() {
         wrappers.forEach((el) => observer.observe(el));
 
         return () => observer.disconnect();
-    }, [activeLabel?.objects.length, activeLabel?.objects.map((o) => o.id).join(','), selectedObjectId, isResizing]);
+    }, [activeLabel?.objects.length, activeLabel?.objects.map((o) => o.id).join(','), isResizing]);
 
     const handleMouseMove = (e) => {
         if (creationDrag) {
@@ -492,9 +547,10 @@ export default function Editor() {
     }, [isPanning, isDraggingObj, isResizing, Boolean(creationDrag)]);
 
     useEffect(() => {
-        const generation = ++previewGenerationRef.current;
-
-        if (!activeLabel || !activeLabelId || isDraggingObj || isResizing) return undefined;
+        if (!activeLabel || !activeLabelId || isDraggingObj || isResizing) {
+            previewGenerationRef.current += 1;
+            return undefined;
+        }
 
         const { width, height, unit, dpmm } = activeLabel.settings;
         const { width: printWidth, height: labelLength } = getLabelDimensionsInDots(width, height, dpmm, unit);
@@ -502,10 +558,15 @@ export default function Editor() {
         const heightMm = unit === 'inch' ? height * 25.4 : height;
         const nextPreviews = {};
         const renderTargets = [];
+        const objectSignatures = [];
 
         activeLabel.objects.forEach((obj, index) => {
             const definition = ObjectRegistry.get(obj.type);
             if (!definition?.class || (obj.type === 'image' && !obj.zplData)) return;
+            // Graphics and lines can overlap and reverse-print fields must be
+            // evaluated in label context. Use their HTML stand-ins instead of
+            // isolated ZPL preview images.
+            if (obj.type === 'graphic' || obj.type === 'line') return;
 
             try {
                 const convertedObject = getZplCoordinates(obj, activeLabel.settings);
@@ -514,6 +575,7 @@ export default function Editor() {
                 const objectZpl = instance.toZPL(index, templateValues);
                 const zpl = `^XA\n^PW${printWidth}\n^LL${labelLength}\n^PON\n${objectZpl}\n^XZ`;
                 const signature = `${widthMm}:${heightMm}:${dpmm}:${zpl}`;
+                objectSignatures.push(signature);
                 const cachedPreview = objectPreviewsRef.current[obj.id];
 
                 if (cachedPreview?.signature === signature && cachedPreview.src) {
@@ -526,6 +588,18 @@ export default function Editor() {
                 console.warn(`Failed to prepare ZPL preview for object ${obj.id}:`, error);
             }
         });
+
+        const labelSignature = JSON.stringify({
+            widthMm,
+            heightMm,
+            dpmm,
+            objectSignatures,
+        });
+        if (previewLabelSignatureRef.current === labelSignature) {
+            return undefined;
+        }
+        previewLabelSignatureRef.current = labelSignature;
+        const generation = ++previewGenerationRef.current;
 
         objectPreviewsRef.current = nextPreviews;
         setObjectPreviews(nextPreviews);
@@ -565,6 +639,76 @@ export default function Editor() {
         return () => {
             if (previewGenerationRef.current === generation) {
                 previewGenerationRef.current += 1;
+            }
+        };
+    }, [activeLabelId, activeLabel, isDraggingObj, isResizing, templateValues]);
+
+    useEffect(() => {
+        if (!activeLabel || !activeLabelId || isDraggingObj || isResizing) {
+            graphicsPreviewGenerationRef.current += 1;
+            return undefined;
+        }
+
+        const graphicObjects = activeLabel.objects
+            .map((obj, index) => ({ obj, index }))
+            .filter(({ obj }) => obj.type === 'graphic' || obj.type === 'line');
+
+        if (graphicObjects.length === 0) {
+            graphicsPreviewRef.current = null;
+            setGraphicsPreview(null);
+            return undefined;
+        }
+
+        const { width, height, unit, dpmm } = activeLabel.settings;
+        const { width: printWidth, height: labelLength } = getLabelDimensionsInDots(width, height, dpmm, unit);
+        const widthMm = unit === 'inch' ? width * 25.4 : width;
+        const heightMm = unit === 'inch' ? height * 25.4 : height;
+        let zpl = `^XA\n^PW${printWidth}\n^LL${labelLength}\n^PON\n`;
+
+        graphicObjects.forEach(({ obj, index }) => {
+            const definition = ObjectRegistry.get(obj.type);
+            if (!definition?.class) return;
+            try {
+                const convertedObject = getZplCoordinates(obj, activeLabel.settings);
+                const instance = new definition.class(convertedObject);
+                Object.assign(instance, convertedObject);
+                zpl += instance.toZPL(index, templateValues) + '\n';
+            } catch (error) {
+                console.warn(`Failed to prepare combined graphic preview for object ${obj.id}:`, error);
+            }
+        });
+        zpl += '^XZ';
+
+        const signature = `${widthMm}:${heightMm}:${dpmm}:${zpl}`;
+        if (graphicsPreviewRef.current?.signature === signature && graphicsPreviewRef.current.src) {
+            setGraphicsPreview(graphicsPreviewRef.current);
+            return undefined;
+        }
+
+        const generation = ++graphicsPreviewGenerationRef.current;
+        graphicsPreviewRef.current = { signature, src: null, ready: false };
+        setGraphicsPreview({ signature, src: null, ready: false });
+
+        const renderCombinedGraphics = async () => {
+            try {
+                const png = await zplToBase64Async(zpl, widthMm, heightMm, dpmm);
+                if (graphicsPreviewGenerationRef.current !== generation || !png) return;
+                const src = png.startsWith('data:') ? png : `data:image/png;base64,${png}`;
+                const preview = { signature, src, ready: false };
+                graphicsPreviewRef.current = preview;
+                setGraphicsPreview(preview);
+            } catch (error) {
+                if (graphicsPreviewGenerationRef.current === generation) {
+                    console.warn('Failed to render combined graphic preview:', error);
+                }
+            }
+        };
+
+        void renderCombinedGraphics();
+
+        return () => {
+            if (graphicsPreviewGenerationRef.current === generation) {
+                graphicsPreviewGenerationRef.current += 1;
             }
         };
     }, [activeLabelId, activeLabel, isDraggingObj, isResizing, templateValues]);
@@ -783,6 +927,8 @@ export default function Editor() {
                 onMouseDown={handleMouseDown}
                 // onMouseMove handled globally during drag
                 onWheel={handleWheel}
+                onPaste={handlePaste}
+                tabIndex={0}
                 ref={canvasContainerRef}>
                 <div
                     className="absolute origin-center transition-transform duration-75 ease-out select-none"
@@ -799,6 +945,8 @@ export default function Editor() {
                         ref={labelCanvasRef}
                         onMouseDown={handleLabelMouseDown}
                         onClick={handleLabelClick}
+                        onPaste={handlePaste}
+                        tabIndex={0}
                         className="bg-white shadow-2xl relative transition-all duration-300 ease-in-out"
                         style={{
                             width: labelDim.width,
@@ -807,10 +955,28 @@ export default function Editor() {
                         {/* Grid Overlay */}
                         {editorSettings.showGrid && (
                             <div
-                                className="absolute inset-0 pointer-events-none z-0"
+                                className="absolute inset-0 pointer-events-none z-[60]"
                                 style={{
                                     backgroundImage: 'linear-gradient(to right, rgb(var(--theme-neutral-5) / 0.18) 1px, transparent 1px), linear-gradient(to bottom, rgb(var(--theme-neutral-5) / 0.18) 1px, transparent 1px)',
                                     backgroundSize: `${editorSettings.gridSize}px ${editorSettings.gridSize}px`,
+                                }}
+                            />
+                        )}
+
+                        {graphicsPreview?.src && (
+                            <img
+                                src={graphicsPreview.src}
+                                alt=""
+                                aria-hidden="true"
+                                className={`absolute inset-0 h-full w-full pointer-events-none select-none transition-opacity duration-150 ${graphicsPreview.ready ? 'opacity-100' : 'opacity-0'}`}
+                                style={{ zIndex: 9 }}
+                                draggable={false}
+                                onLoad={(event) => {
+                                    if (!event.currentTarget.complete || event.currentTarget.naturalWidth === 0) return;
+                                    if (graphicsPreviewRef.current?.signature !== graphicsPreview.signature) return;
+                                    const readyPreview = { ...graphicsPreviewRef.current, ready: true };
+                                    graphicsPreviewRef.current = readyPreview;
+                                    setGraphicsPreview(readyPreview);
                                 }}
                             />
                         )}
@@ -861,7 +1027,11 @@ export default function Editor() {
                                 onContextMenu={(e) => handleContextMenu(e, obj.id)}>
                                 <div
                                     data-internal-wrapper="true"
-                                    className={`transition-opacity duration-150 ease-in-out ${objectPreview?.ready ? 'opacity-0' : 'opacity-100'}`}
+                                    className={`transition-opacity duration-150 ease-in-out ${
+                                        ((obj.type === 'graphic' || obj.type === 'line') && graphicsPreview?.ready)
+                                            ? 'opacity-0'
+                                            : objectPreview?.ready ? 'opacity-0' : 'opacity-100'
+                                    }`}
                                     style={{
                                         width: 'max-content',
                                         height: 'max-content',

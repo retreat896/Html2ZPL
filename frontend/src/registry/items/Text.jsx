@@ -31,6 +31,7 @@ export class TextObject extends LabelObject {
         this.text = props.text || 'New Text';
         this.font = props.font || '0'; // ZPL font 0
         this.fontSize = props.fontSize || 30;
+        this.fontWidth = props.fontWidth || 0;
         this.orientation = props.orientation || 'N'; // N, R, I, B
         this.width = props.width || 0;
         this.height = props.height || 0;
@@ -68,7 +69,8 @@ export class TextObject extends LabelObject {
 
         // ^FOx,y^Afont,orientation,height,width^FDdata^FS
         // Use 0 for width to allow proportional scaling
-        return `^FX Text Object ID: ${this.id} Z:${index} W:${this.width} H:${this.height}\n^FO${this.x},${this.y}^A${this.font}${this.orientation},${this.fontSize}^FD${content}^FS`;
+        const fontWidth = this.fontWidth > 0 ? `,${this.fontWidth}` : '';
+        return `^FX Text Object ID: ${this.id} Z:${index} W:${this.width} H:${this.height}\n^FO${this.x},${this.y}^A${this.font}${this.orientation},${this.fontSize}${fontWidth}^FD${content}^FS`;
     }
 
     getProps() {
@@ -76,6 +78,7 @@ export class TextObject extends LabelObject {
             text: this.text,
             font: this.font,
             fontSize: this.fontSize,
+            fontWidth: this.fontWidth,
             orientation: this.orientation,
         };
     }
@@ -252,9 +255,10 @@ export const TextComponent = ({ object }) => {
     }
 
     const { scaleY, offsetEm } = getLabelFontTransform();
+    const scaleX = object.fontWidth > 0 ? object.fontWidth / Math.max(object.fontSize, 1) : 1;
 
     return (
-        <span className="text-black whitespace-nowrap select-none inline-block leading-none align-top" style={{ fontFamily: 'var(--theme-label-font)', fontWeight: LABEL_FONT_WEIGHT, fontSize: `${object.fontSize}px`, letterSpacing: 'var(--zpl-letter-spacing, 0em)', marginRight: 'calc(-1 * var(--zpl-letter-spacing, 0em))', transform: `translateY(${offsetEm}em) scaleY(${scaleY})`, transformOrigin: 'top left' }}>
+        <span className="text-black whitespace-nowrap select-none inline-block leading-none align-top" style={{ fontFamily: 'var(--theme-label-font)', fontWeight: LABEL_FONT_WEIGHT, fontSize: `${object.fontSize}px`, letterSpacing: 'var(--zpl-letter-spacing, 0em)', marginRight: 'calc(-1 * var(--zpl-letter-spacing, 0em))', transform: `translateY(${offsetEm}em) scale(${scaleX}, ${scaleY})`, transformOrigin: 'top left' }}>
             {displayText}
         </span>
     );

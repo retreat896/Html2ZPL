@@ -61,7 +61,31 @@ export default function RightSidebar({ isOpen, setIsOpen }) {
 
     const handleDimensionChange = (key, value) => {
         if (activeLabel) {
-            updateLabelSettings(activeLabel.id, { [key]: parseFloat(value) });
+            const parsed = parseFloat(value);
+            if (!Number.isFinite(parsed)) return;
+            if (key === 'dpmm') {
+                updateLabelSettings(activeLabel.id, { [key]: parsed });
+            } else {
+                updateLabelSettings(activeLabel.id, { [key]: parsed });
+            }
+        }
+    };
+
+    const handleUnitChange = (unit) => {
+        if (!activeLabel || activeLabel.settings.unit === unit) return;
+        const fromUnit = activeLabel.settings.unit;
+        if (fromUnit === 'inch' && unit === 'mm') {
+            updateLabelSettings(activeLabel.id, {
+                unit,
+                width: +(activeLabel.settings.width * 25.4).toFixed(3),
+                height: +(activeLabel.settings.height * 25.4).toFixed(3),
+            });
+        } else if (fromUnit === 'mm' && unit === 'inch') {
+            updateLabelSettings(activeLabel.id, {
+                unit,
+                width: +(activeLabel.settings.width / 25.4).toFixed(3),
+                height: +(activeLabel.settings.height / 25.4).toFixed(3),
+            });
         }
     };
 
@@ -145,6 +169,17 @@ export default function RightSidebar({ isOpen, setIsOpen }) {
                                         </select>
                                     </div>
 
+                                    <div className="space-y-2">
+                                        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">Units</label>
+                                        <select
+                                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                            value={activeLabel?.settings.unit || 'inch'}
+                                            onChange={(e) => handleUnitChange(e.target.value)}>
+                                            <option value="inch">Inches</option>
+                                            <option value="mm">Millimeters</option>
+                                        </select>
+                                    </div>
+
                                     <div className="grid grid-cols-2 gap-2">
                                         <div className="space-y-1">
                                             <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">Width ({activeLabel?.settings.unit})</label>
@@ -152,6 +187,9 @@ export default function RightSidebar({ isOpen, setIsOpen }) {
                                                 type="number"
                                                 value={activeLabel?.settings.width || 0}
                                                 onChange={(e) => handleDimensionChange('width', e.target.value)}
+                                                min="0.1"
+                                                max="100"
+                                                step="0.1"
                                                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                                             />
                                         </div>
@@ -161,6 +199,9 @@ export default function RightSidebar({ isOpen, setIsOpen }) {
                                                 type="number"
                                                 value={activeLabel?.settings.height || 0}
                                                 onChange={(e) => handleDimensionChange('height', e.target.value)}
+                                                min="0.1"
+                                                max="100"
+                                                step="0.1"
                                                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                                             />
                                         </div>
