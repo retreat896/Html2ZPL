@@ -323,7 +323,7 @@ export default function Editor() {
     // --- Mouse Event Handlers ---
 
     const handleMouseDown = (e) => {
-        if (e.button === 1 || (e.button === 0 && e.nativeEvent.altKey)) {
+        if (e.button === 1 || (e.button === 0 && (activeTool === 'pointer' || e.nativeEvent.altKey))) {
             setIsPanning(true);
             setLastMousePos({ x: e.clientX, y: e.clientY });
             e.preventDefault();
@@ -1117,7 +1117,7 @@ export default function Editor() {
                 </div>
 
                 {/* Instructions Overlay */}
-                <div className="absolute bottom-4 left-4 text-xs text-gray-500 pointer-events-none">Alt + Drag to Pan | Click & Drag Objects to Move | Drag with a tool to size new objects</div>
+                <div className="absolute bottom-4 left-4 text-xs text-gray-500 pointer-events-none">Left Drag to Pan | Click & Drag Objects to Move | Drag with a tool to size new objects</div>
             </div>
             {/* Context Menu */}
             {contextMenu.visible && (
