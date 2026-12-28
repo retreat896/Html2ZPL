@@ -115,7 +115,7 @@ describe('parseZPLLabels', () => {
             '^XA',
             '^FO24,24^GB100,100,100,B,0^FS',
             '^FO200,200^GB100,100,5,B,0^FS',
-            '^FO400,400^GB500,100,100,B,0^FS',
+            '            ^FO400,400^GB500,100,100,B,0^FS',
             '^XZ',
         ].join('\n');
 
@@ -126,7 +126,7 @@ describe('parseZPLLabels', () => {
 
         expect(filled).toMatchObject({ shape: 'box', filled: true });
         expect(bordered).toMatchObject({ shape: 'box', filled: false });
-        expect(rectangular).toMatchObject({ shape: 'box', filled: false });
+        expect(rectangular).toMatchObject({ shape: 'box', filled: true });
     });
 
     it('normalizes graphic colors and parses reverse-print fields', () => {
@@ -164,7 +164,7 @@ describe('parseZPLLabels', () => {
         box.filled = true;
         box.reverse = true;
         const exported = box.toZPL(0);
-        expect(exported).toContain(`^GB${box.width},${box.height},${Math.max(box.width, box.height)}`);
+        expect(exported).toContain(`^GB${box.width},${box.height},${Math.min(box.width, box.height)}`);
         expect(exported).not.toContain(`^GB${box.width},${box.height},${box.thickness}`);
         expect(exported).toContain('^FR');
     });

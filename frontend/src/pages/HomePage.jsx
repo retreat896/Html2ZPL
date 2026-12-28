@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import LoginModal from '../components/common/LoginModal';
 
 const repositoryUrl = 'https://github.com/retreat896/Html2ZPL';
+const zplRendererUrl = 'https://github.com/Fabrizz/zpl-renderer-js';
+const zplRendererAuthorUrl = 'https://github.com/Fabrizz';
 
 export default function HomePage() {
     const navigate = useNavigate();
@@ -116,6 +118,15 @@ export default function HomePage() {
                                     <Group gap="xs" wrap="nowrap"><IconPrinter size={18} /><Text size="sm">Printer-aware preview</Text></Group>
                                     <Group gap="xs" wrap="nowrap"><IconExternalLink size={17} /><Text size="sm">ZPL export</Text></Group>
                                 </Group>
+                                <Box className="home-attribution-card">
+                                    <Badge variant="light" color="brand" mb="sm">SPECIAL THANKS</Badge>
+                                    <Text fw={700} size="lg">
+                                        Thank you to <a href={zplRendererAuthorUrl} target="_blank" rel="noreferrer">Fabrizio Bap</a>
+                                    </Text>
+                                    <Text size="sm" c="dimmed" mt={4}>
+                                        Creator of <Anchor href={zplRendererUrl} target="_blank" rel="noreferrer" fw={600}>zpl-renderer-js</Anchor>, which powers the printer previews and ZPL rendering in HTML2ZPL.
+                                    </Text>
+                                </Box>
                             </Stack>
                         </div>
                     </Container>
@@ -160,6 +171,9 @@ npm run dev`}</code></Box>
                                 <Anchor href={repositoryUrl} target="_blank" rel="noreferrer" c="dark">Source code</Anchor>
                                 <Anchor href={`${repositoryUrl}/issues`} target="_blank" rel="noreferrer" c="dark">Report an issue</Anchor>
                                 <Anchor href={`${repositoryUrl}/blob/main/readme.md`} target="_blank" rel="noreferrer" c="dark">Documentation</Anchor>
+                                <Anchor href={`${repositoryUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noreferrer" c="dark">Privacy Policy</Anchor>
+                                <Anchor href={`${repositoryUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer" c="dark">MIT License</Anchor>
+                                <Anchor href={zplRendererUrl} target="_blank" rel="noreferrer" c="dark">zpl-renderer-js</Anchor>
                             </Group>
                         </Group>
                     </Container>

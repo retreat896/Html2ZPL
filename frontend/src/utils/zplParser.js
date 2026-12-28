@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getEditorCoordinates } from './zplMath';
 import { TextObject } from '../registry/items/Text';
+import { TextAreaObject } from '../registry/items/TextArea';
 import { BarcodeObject } from '../registry/items/Barcode';
 import { LineObject } from '../registry/items/Line';
 import { GraphicObject } from '../registry/items/Graphic';
@@ -27,7 +28,7 @@ const normalizeGraphicColor = (color) => {
 };
 
 const isFilledGraphic = (width, height, thickness) =>
-    thickness > 0 && thickness >= width && thickness >= height;
+    thickness > 0 && thickness >= Math.min(width, height);
 
 export const estimateBarcodeDimensions = (barcodeType, data, moduleWidth, barHeight, showText) => {
     const module = Math.max(1, toInt(moduleWidth, 1));
@@ -54,6 +55,7 @@ const getTextObject = (block, z, labelSettings) => {
     const fo = getFieldOrigin(block);
     const fd = block.match(/\^FD([\s\S]*?)(?=\^FS|$)/i);
     const font = getCommandParams(block, '^A');
+    if (/\^FB/i.test(block)) return null;
     if (!fo || fo.length < 2 || !fd) return null;
 
     const fontSpec = font?.[0] || '0N';
@@ -70,6 +72,49 @@ const getTextObject = (block, z, labelSettings) => {
             y: toInt(fo[1]),
             width: dotWidth,
             height: fontSize,
+            font: fontSpec.charAt(0),
+            orientation: fontSpec.charAt(1) || 'N',
+            fontSize,
+            fontWidth,
+            text,
+        }, labelSettings)),
+        z,
+    };
+};
+
+const getTextAreaObject = (block, z, labelSettings) => {
+    const fo = getFieldOrigin(block);
+    const fd = block.match(/\^FD([\s\S]*?)(?=\^FS|$)/i);
+    const font = getCommandParams(block, '^A');
+    const fb = getCommandParams(block, '^FB');
+    if (!fo || fo.length < 2 || !fd || !fb) return null;
+
+    const fontSpec = font?.[0] || '0N';
+    const fontSize = toInt(font?.[1], 30);
+    const fontWidth = toInt(font?.[2], 0);
+    const maxWidth = toInt(fb[0], 300);
+    const maxLines = toInt(fb[1], 5);
+    const lineSpacing = toInt(fb[2], 0);
+    const alignment = ['L', 'R', 'C', 'J'].includes((fb[3] || 'L').toUpperCase()) ? fb[3].toUpperCase() : 'L';
+    const hangingIndent = toInt(fb[4], 0);
+    const text = fd[1].replace(/\^FS.*$/i, '').trimEnd();
+    const lineHeight = fontSize + lineSpacing;
+    const dotWidth = maxWidth;
+    const dotHeight = Math.max(fontSize, lineHeight * maxLines);
+
+    return {
+        obj: new TextAreaObject(getEditorCoordinates({
+            id: uuidv4(),
+            type: 'text-area',
+            x: toInt(fo[0]),
+            y: toInt(fo[1]),
+            width: dotWidth,
+            height: dotHeight,
+            maxWidth: dotWidth,
+            maxLines,
+            lineSpacing,
+            alignment,
+            hangingIndent,
             font: fontSpec.charAt(0),
             orientation: fontSpec.charAt(1) || 'N',
             fontSize,
@@ -251,7 +296,7 @@ const getGraphicObject = (block, z, labelSettings) => {
                 height,
                 thickness,
                 color: normalizeGraphicColor(ge[3]),
-                filled: thickness >= width && thickness >= height,
+                filled: thickness >= Math.min(width, height),
                 reverse,
             }, labelSettings)),
             z,
@@ -272,7 +317,40 @@ const parseCommentedObjects = (labelText, labelSettings) => {
         let hMatch;
         let type;
 
-        if (segment.startsWith('Text Object ID:')) {
+        if (segment.startsWith('Text Area Object ID:')) {
+            type = 'text-area';
+            idMatch = segment.match(/ID:\s*([a-zA-Z0-9-]+)/);
+            zMatch = segment.match(/Z:\s*(\d+)/);
+            wMatch = segment.match(/W:\s*(\d+)/);
+            hMatch = segment.match(/H:\s*(\d+)/);
+            const fo = getFieldOrigin(segment);
+            const a = getCommandParams(segment, '^A');
+            const fb = getCommandParams(segment, '^FB');
+            const fd = segment.match(/\^FD([\s\S]*?)(?=\^FS|$)/i);
+            if (idMatch && fo && a && fd && fb) {
+                const fontSpec = a[0] || '0N';
+                const fontWidth = toInt(a[2], 0);
+                const obj = getEditorCoordinates({
+                    id: idMatch[1],
+                    type,
+                    x: toInt(fo[0]),
+                    y: toInt(fo[1]),
+                    width: toInt(wMatch?.[1]),
+                    height: toInt(hMatch?.[1]),
+                    maxWidth: toInt(fb[0], 300),
+                    maxLines: toInt(fb[1], 5),
+                    lineSpacing: toInt(fb[2], 0),
+                    alignment: (fb[3] || 'L').toUpperCase(),
+                    hangingIndent: toInt(fb[4], 0),
+                    font: fontSpec.charAt(0),
+                    orientation: fontSpec.charAt(1) || 'N',
+                    fontSize: toInt(a[1], 30),
+                    fontWidth,
+                    text: fd[1].replace(/\^FS.*$/i, ''),
+                }, labelSettings);
+                objects.push({ obj: new TextAreaObject(obj), z: toInt(zMatch?.[1]) });
+            }
+        } else if (segment.startsWith('Text Object ID:')) {
             type = 'text';
             idMatch = segment.match(/ID:\s*([a-zA-Z0-9-]+)/);
             zMatch = segment.match(/Z:\s*(\d+)/);
@@ -389,7 +467,7 @@ const parseCommentedObjects = (labelText, labelSettings) => {
                     const width = toInt(gb[0], 1);
                     const height = toInt(gb[1], 1);
                     const thickness = toInt(gb[2], 1);
-                    const filled = thickness >= width && thickness >= height;
+                    const filled = thickness >= Math.min(width, height);
                     obj = {
                         id: idMatch[1],
                         type: 'graphic',
@@ -457,6 +535,7 @@ const parseRawObjects = (labelText, labelSettings) => {
         const block = reverse ? `^FR${match[0]}` : match[0];
         const parsed = getBarcodeObject(block, index, labelSettings)
             || getGraphicObject(block, index, labelSettings)
+            || getTextAreaObject(block, index, labelSettings)
             || getTextObject(block, index, labelSettings);
         if (parsed) objects.push(parsed);
     });

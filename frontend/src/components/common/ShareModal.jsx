@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useProject } from '../../context/ProjectContext';
 import { useToast } from '../../context/ToastContext';
+import { copyTextToClipboard } from '../../utils/clipboardUtils';
 
 export default function ShareModal({ isOpen, onClose }) {
     const { project, publishProject, updateProjectMeta } = useProject();
@@ -52,9 +53,13 @@ export default function ShareModal({ isOpen, onClose }) {
         setLoading(false);
     };
 
-    const copyToClipboard = () => {
-        navigator.clipboard.writeText(navUrl);
-        addToast('Link copied to clipboard', 'success');
+    const copyToClipboard = async () => {
+        try {
+            await copyTextToClipboard(navUrl);
+            addToast('Link copied to clipboard', 'success');
+        } catch {
+            addToast('Could not copy link', 'error');
+        }
     };
 
     return (

@@ -21,19 +21,19 @@ export class GraphicObject extends LabelObject {
         let command = '';
         const color = this.color;
         const reversePrefix = this.reverse ? '^FR' : '';
-        const exportThickness = this.filled
-            ? Math.max(this.width, this.height)
+        const fillThickness = this.filled
+            ? Math.max(1, Math.min(this.width, this.height))
             : this.thickness;
 
         switch (this.shape) {
             case 'box':
                 // ^GBw,h,t,c,r
                 if (color) {
-                    command = `^GB${this.width},${this.height},${exportThickness},${color},${this.rounding}`;
+                    command = `^GB${this.width},${this.height},${fillThickness},${color},${this.rounding}`;
                 } else if (this.rounding > 0) {
-                    command = `^GB${this.width},${this.height},${exportThickness},,${this.rounding}`;
+                    command = `^GB${this.width},${this.height},${fillThickness},,${this.rounding}`;
                 } else {
-                    command = `^GB${this.width},${this.height},${exportThickness}`;
+                    command = `^GB${this.width},${this.height},${fillThickness}`;
                 }
                 break;
             case 'circle':
@@ -45,8 +45,8 @@ export class GraphicObject extends LabelObject {
             case 'ellipse':
                 // ^GEw,h,t,c
                 command = color
-                    ? `^GE${this.width},${this.height},${this.filled ? Math.max(this.width, this.height) : this.thickness},${color}`
-                    : `^GE${this.width},${this.height},${this.filled ? Math.max(this.width, this.height) : this.thickness}`;
+                    ? `^GE${this.width},${this.height},${this.filled ? fillThickness : this.thickness},${color}`
+                    : `^GE${this.width},${this.height},${this.filled ? fillThickness : this.thickness}`;
                 break;
             case 'line':
                 // ^GDw,h,t,c,o

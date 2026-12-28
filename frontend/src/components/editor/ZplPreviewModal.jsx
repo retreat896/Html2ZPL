@@ -3,6 +3,7 @@ import { useProject } from '../../context/ProjectContext';
 import { zplToBase64Async } from 'zpl-renderer-js';
 import { useToast } from '../../context/ToastContext';
 import { downloadPdf, downloadPng } from '../../utils/fileFormatUtils';
+import { copyTextToClipboard } from '../../utils/clipboardUtils';
 
 export default function ZplPreviewModal() {
     const { project, isPreviewOpen, setIsPreviewOpen, generateZPL, activeLabelId, activeLabel, saveProject } = useProject();
@@ -134,7 +135,7 @@ export default function ZplPreviewModal() {
                     <button
                         onClick={async () => {
                             try {
-                                await navigator.clipboard.writeText(zplCode);
+                                await copyTextToClipboard(zplCode);
                                 addToast('ZPL copied to clipboard', 'success');
                             } catch {
                                 addToast('Could not copy ZPL', 'error');

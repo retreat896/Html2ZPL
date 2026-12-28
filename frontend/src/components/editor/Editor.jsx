@@ -8,7 +8,7 @@ import ObjectRegistry from '../../classes/ObjectRegistry';
 import { DISPLAY_DPI } from '../../constants/editor';
 import { zplToBase64Async } from 'zpl-renderer-js';
 import { getLabelDimensionsInDots, getZplCoordinates } from '../../utils/zplMath';
-import { parseZPLLabels } from '../../utils/zplParser';
+import { isEditableElement, isZPLClipboardText, parseZPLClipboardText, readClipboardText } from '../../utils/clipboardUtils';
 import { v4 as uuidv4 } from 'uuid';
 
 // Smaller drags (in label px) count as a click and use default sizes.
@@ -39,6 +39,7 @@ export default function Editor() {
 
     // Drag-to-create state, in label pixels: { start, end }
     const [creationDrag, setCreationDrag] = useState(null);
+    const [creationCursor, setCreationCursor] = useState(null);
 
     // Each object gets an independent printer-rendered layer.
     const [objectPreviews, setObjectPreviews] = useState({});
@@ -162,21 +163,19 @@ export default function Editor() {
     };
 
     const handlePaste = (event) => {
-        const activeTag = document.activeElement?.tagName;
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || document.activeElement?.isContentEditable) {
+        if (isEditableElement(document.activeElement)) {
             return;
         }
 
-        const text = event.clipboardData?.getData('text/plain')?.trim();
-        if (!text || !/(?:\^XA|\^FO|\^A.|^B(?:C|3|Q|X)|\^GB|\^GD|\^GC|\^GE)/i.test(text)) {
+        const text = readClipboardText(event);
+        if (!isZPLClipboardText(text)) {
             return;
         }
 
         event.preventDefault();
         event.stopPropagation();
 
-        const importedLabels = parseZPLLabels(text, activeLabel?.settings);
-        const labelsWithObjects = importedLabels.filter((label) => label.objects.length > 0);
+        const labelsWithObjects = parseZPLClipboardText(text, activeLabel?.settings);
         if (labelsWithObjects.length === 0) {
             addToast('No supported ZPL objects found to paste.', 'warning');
             return;
@@ -239,7 +238,17 @@ export default function Editor() {
         if (activeTool === 'pointer' || e.button !== 0 || e.altKey || !zoomLevel) return;
         e.preventDefault();
         const point = getLabelPoint(e);
+        setCreationCursor(point);
         setCreationDrag({ start: point, end: point });
+    };
+
+    const handleLabelMouseMove = (e) => {
+        if (activeTool === 'pointer' || !editorSettings.snapToGrid) return;
+        setCreationCursor(getLabelPoint(e));
+    };
+
+    const handleLabelMouseLeave = () => {
+        if (!creationDrag) setCreationCursor(null);
     };
 
     const finishCreationDrag = () => {
@@ -263,10 +272,12 @@ export default function Editor() {
         if (activeTool === 'image') {
             pendingImagePositionRef.current = props;
             fileInputRef.current?.click();
+            setActiveTool('pointer');
             return;
         }
 
         addObject(activeTool, props);
+        setActiveTool('pointer');
     };
 
     // Reset view when label size changes (fit to screen at 100%)
@@ -331,6 +342,12 @@ export default function Editor() {
     };
 
     const handleObjectMouseDown = (e, objId, currentX, currentY) => {
+        if (activeTool === 'text' || activeTool === 'text-area') {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
+
         // Let creation tools draw over existing objects.
         if (activeTool !== 'pointer') return;
         e.stopPropagation();
@@ -391,8 +408,11 @@ export default function Editor() {
                 const element = entry.target;
                 const objectContainer = element.closest('[data-object-id]');
                 const objectId = objectContainer?.getAttribute('data-object-id');
+                const currentObj = activeLabelRef.current?.objects.find((o) => o.id === objectId);
 
                 if (objectId && activeLabelRef.current) {
+                    if (currentObj?.type === 'text-area') return;
+
                     // Skip if currently resizing this object to prevent fighting
                     if (isResizing && objectId === selectedObjectId) return;
 
@@ -419,8 +439,6 @@ export default function Editor() {
                     const inner = element.querySelector('[data-internal-wrapper="true"]');
                     let finalWidth = width > 0 ? width : element.offsetWidth > 0 ? element.offsetWidth : inner?.offsetWidth || 0;
                     let finalHeight = height > 0 ? height : element.offsetHeight > 0 ? element.offsetHeight : inner?.offsetHeight || 0;
-
-                    const currentObj = activeLabelRef.current.objects.find((o) => o.id === objectId);
 
                     if (currentObj) {
                         // Safety check: specific to the user's report.
@@ -451,6 +469,7 @@ export default function Editor() {
     const handleMouseMove = (e) => {
         if (creationDrag) {
             const end = getLabelPoint(e);
+            setCreationCursor(end);
             if (end.x !== creationDrag.end.x || end.y !== creationDrag.end.y) {
                 setCreationDrag((prev) => prev && { ...prev, end });
             }
@@ -472,11 +491,8 @@ export default function Editor() {
             }
 
             if (editorSettings.confineToLabel) {
-                const currentObj = activeLabel.objects.find((o) => o.id === selectedObjectId);
-                const isVertical = currentObj && ['R', 'B'].includes(currentObj.orientation);
-
-                const objWidth = isVertical ? objDimensions.height : objDimensions.width;
-                const objHeight = isVertical ? objDimensions.width : objDimensions.height;
+                const objWidth = objDimensions.width;
+                const objHeight = objDimensions.height;
                 const bleed = editorSettings.bleed || 0;
 
                 newX = Math.max(-bleed, Math.min(newX, labelDim.width + bleed - objWidth));
@@ -510,6 +526,24 @@ export default function Editor() {
 
                 try {
                     const newProps = instance.resize(resizeHandle, delta, settings, initialObjProps);
+                    if (editorSettings.snapToGrid) {
+                        const gridSize = editorSettings.gridSize;
+                        const snapValue = (value) => Math.round(value / gridSize) * gridSize;
+
+                        if (newProps.x !== undefined) newProps.x = snapValue(newProps.x);
+                        if (newProps.y !== undefined) newProps.y = snapValue(newProps.y);
+
+                        if (resizeHandle === 'br') {
+                            if (newProps.width !== undefined) newProps.width = snapValue(newProps.width);
+                            if (newProps.height !== undefined) newProps.height = snapValue(newProps.height);
+                        } else if (resizeHandle === 'tl' && newProps.x !== undefined && newProps.y !== undefined) {
+                            const brX = initialObjProps.x + (initialObjProps.domWidth || initialObjProps.width);
+                            const brY = initialObjProps.y + (initialObjProps.domHeight || initialObjProps.height);
+                            if (newProps.width !== undefined) newProps.width = Math.max(gridSize, snapValue(brX - newProps.x));
+                            if (newProps.height !== undefined) newProps.height = Math.max(gridSize, snapValue(brY - newProps.y));
+                        }
+                        if (newProps.barHeight !== undefined) newProps.barHeight = Math.max(10, snapValue(newProps.barHeight));
+                    }
                     updateObject(selectedObjectId, newProps);
                 } catch (err) {
                     console.warn('Resize not implemented for this object type', err);
@@ -520,6 +554,7 @@ export default function Editor() {
 
     const handleMouseUp = () => {
         if (creationDrag) finishCreationDrag();
+        setCreationCursor(null);
         setIsPanning(false);
         setIsDraggingObj(false);
         setIsResizing(false);
@@ -831,6 +866,14 @@ export default function Editor() {
                                 <line x1="12" y1="4" x2="12" y2="20"></line>
                             </svg>
                         </button>
+                        <button aria-label="Text area tool" aria-pressed={activeTool === 'text-area'} onClick={() => setActiveTool('text-area')} className={clsx('editor-tool-button', activeTool === 'text-area' && 'editor-tool-button-active')} title="Text Area Tool">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                                <line x1="7" y1="9" x2="17" y2="9"></line>
+                                <line x1="7" y1="13" x2="17" y2="13"></line>
+                                <line x1="7" y1="17" x2="14" y2="17"></line>
+                            </svg>
+                        </button>
                         <button aria-label="Shape tool" aria-pressed={activeTool === 'graphic'} onClick={() => setActiveTool('graphic')} className={clsx('editor-tool-button', activeTool === 'graphic' && 'editor-tool-button-active')} title="Shape Tool">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
@@ -944,6 +987,8 @@ export default function Editor() {
                         id="label-canvas"
                         ref={labelCanvasRef}
                         onMouseDown={handleLabelMouseDown}
+                        onMouseMove={handleLabelMouseMove}
+                        onMouseLeave={handleLabelMouseLeave}
                         onClick={handleLabelClick}
                         onPaste={handlePaste}
                         tabIndex={0}
@@ -954,13 +999,86 @@ export default function Editor() {
                         }}>
                         {/* Grid Overlay */}
                         {editorSettings.showGrid && (
-                            <div
+                            <svg
                                 className="absolute inset-0 pointer-events-none z-[60]"
-                                style={{
-                                    backgroundImage: 'linear-gradient(to right, rgb(var(--theme-neutral-5) / 0.18) 1px, transparent 1px), linear-gradient(to bottom, rgb(var(--theme-neutral-5) / 0.18) 1px, transparent 1px)',
-                                    backgroundSize: `${editorSettings.gridSize}px ${editorSettings.gridSize}px`,
-                                }}
-                            />
+                                width={labelDim.width}
+                                height={labelDim.height}
+                                viewBox={`0 0 ${labelDim.width} ${labelDim.height}`}
+                                shapeRendering="crispEdges"
+                                aria-hidden="true"
+                            >
+                                {Array.from(
+                                    { length: Math.floor(labelDim.width / editorSettings.gridSize) + 1 },
+                                    (_, index) => index * editorSettings.gridSize
+                                ).map((x) => (
+                                    <line
+                                        key={`grid-x-${x}`}
+                                        x1={x}
+                                        y1={0}
+                                        x2={x}
+                                        y2={labelDim.height}
+                                        stroke="rgb(var(--theme-neutral-5) / 0.18)"
+                                        strokeWidth={1 / zoomLevel}
+                                        vectorEffect="non-scaling-stroke"
+                                    />
+                                ))}
+                                {Array.from(
+                                    { length: Math.floor(labelDim.height / editorSettings.gridSize) + 1 },
+                                    (_, index) => index * editorSettings.gridSize
+                                ).map((y) => (
+                                    <line
+                                        key={`grid-y-${y}`}
+                                        x1={0}
+                                        y1={y}
+                                        x2={labelDim.width}
+                                        y2={y}
+                                        stroke="rgb(var(--theme-neutral-5) / 0.18)"
+                                        strokeWidth={1 / zoomLevel}
+                                        vectorEffect="non-scaling-stroke"
+                                    />
+                                ))}
+                            </svg>
+                        )}
+
+                        {creationCursor && activeTool !== 'pointer' && editorSettings.snapToGrid && (
+                            <svg
+                                className="absolute inset-0 pointer-events-none z-[61]"
+                                width={labelDim.width}
+                                height={labelDim.height}
+                                viewBox={`0 0 ${labelDim.width} ${labelDim.height}`}
+                                shapeRendering="crispEdges"
+                                aria-hidden="true"
+                            >
+                                <line
+                                    x1={creationCursor.x}
+                                    y1={0}
+                                    x2={creationCursor.x}
+                                    y2={labelDim.height}
+                                    stroke="rgb(var(--theme-brand-6))"
+                                    strokeWidth={1 / zoomLevel}
+                                    strokeOpacity={0.7}
+                                    vectorEffect="non-scaling-stroke"
+                                />
+                                <line
+                                    x1={0}
+                                    y1={creationCursor.y}
+                                    x2={labelDim.width}
+                                    y2={creationCursor.y}
+                                    stroke="rgb(var(--theme-brand-6))"
+                                    strokeWidth={1 / zoomLevel}
+                                    strokeOpacity={0.7}
+                                    vectorEffect="non-scaling-stroke"
+                                />
+                                <circle
+                                    cx={creationCursor.x}
+                                    cy={creationCursor.y}
+                                    r={3 / zoomLevel}
+                                    fill="rgb(var(--theme-brand-6) / 0.15)"
+                                    stroke="rgb(var(--theme-brand-6))"
+                                    strokeWidth={1 / zoomLevel}
+                                    vectorEffect="non-scaling-stroke"
+                                />
+                            </svg>
                         )}
 
                         {graphicsPreview?.src && (
@@ -1010,16 +1128,12 @@ export default function Editor() {
                                     left: obj.x,
                                     top: obj.y,
                                     zIndex: 11 + index * 2,
-                                    width: (() => {
-                                        if (isResizing && selectedObjectId === obj.id && obj.type === 'text') return 'auto';
-                                        const isVertical = ['R', 'B'].includes(obj.orientation);
-                                        return isVertical ? obj.height || 'auto' : obj.width || 'auto';
-                                    })(),
-                                    height: (() => {
-                                        if (isResizing && selectedObjectId === obj.id && obj.type === 'text') return 'auto';
-                                        const isVertical = ['R', 'B'].includes(obj.orientation);
-                                        return isVertical ? obj.width || 'auto' : obj.height || 'auto';
-                                    })(),
+                                    width: isResizing && selectedObjectId === obj.id && obj.type === 'text'
+                                        ? 'auto'
+                                        : obj.width || 'auto',
+                                    height: isResizing && selectedObjectId === obj.id && obj.type === 'text'
+                                        ? 'auto'
+                                        : obj.height || 'auto',
                                 }}
                                 onMouseDown={(e) => handleObjectMouseDown(e, obj.id, obj.x, obj.y)}
                                 onClick={(e) => e.stopPropagation()}
@@ -1033,10 +1147,12 @@ export default function Editor() {
                                             : objectPreview?.ready ? 'opacity-0' : 'opacity-100'
                                     }`}
                                     style={{
-                                        width: 'max-content',
-                                        height: 'max-content',
+                                        width: obj.type === 'text-area' ? obj.width : 'max-content',
+                                        height: obj.type === 'text-area' ? obj.height : 'max-content',
+                                        overflow: obj.type === 'text-area' ? 'hidden' : 'visible',
                                         '--zpl-letter-spacing': `${textCalibrations[obj.id]?.letterSpacingEm ?? 0}em`,
                                         transform: (() => {
+                                            if (obj.type === 'text-area') return 'rotate(0deg)';
                                             const w = obj.width || 0;
                                             const h = obj.height || 0;
                                             switch (obj.orientation) {

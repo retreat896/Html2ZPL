@@ -10,12 +10,14 @@ import './index.css';
 
 import ObjectRegistry from './classes/ObjectRegistry';
 import Text from './registry/items/Text';
+import TextArea from './registry/items/TextArea';
 import Graphic from './registry/items/Graphic';
 import Barcode from './registry/items/Barcode';
 import Line from './registry/items/Line';
 import { ImageDefinition as Image } from './registry/items/Image';
 
 ObjectRegistry.register(Text);
+ObjectRegistry.register(TextArea);
 ObjectRegistry.register(Graphic);
 ObjectRegistry.register(Barcode);
 ObjectRegistry.register(Line);

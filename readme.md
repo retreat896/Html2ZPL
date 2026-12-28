@@ -2,9 +2,13 @@
 
 ![HTML2ZPL editor preview with an imported shipping label](https://raw.githubusercontent.com/retreat896/Html2ZPL/readme-assets/HomePagePreview.png)
 
+Label previews and ZPL rendering are powered by [zpl-renderer-js](https://github.com/Fabrizz/zpl-renderer-js) from Fabrizz.
+
 ![Repo Last Commit](https://img.shields.io/github/last-commit/retreat896/Html2ZPL?style=flat&logo=git&logoColor=white&color=0007d4)
 ![GitHub contributors](https://img.shields.io/github/contributors/retreat896/Html2ZPL?style=flat&color=blue)
 ![Repo Language Count](https://img.shields.io/github/languages/count/retreat896/Html2ZPL?style=flat&color=0007d4)
+
+HTML2ZPL is licensed under the [MIT License](LICENSE). Review the [Privacy Policy](PRIVACY.md) for details about local and cloud data handling.
 
 ---
 
@@ -225,5 +229,8 @@ The `Build Preview PNG` GitHub Actions workflow builds the frontend on every pus
    </a>
 </p>
 
+Label previews and ZPL rendering are powered by [zpl-renderer-js](https://github.com/Fabrizz/zpl-renderer-js) from Fabrizz.
+
+This repository is available under the [MIT License](LICENSE). See the [Privacy Policy](PRIVACY.md) for information about data handling.
 
 ---

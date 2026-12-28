@@ -91,7 +91,16 @@ export default function RightSidebar({ isOpen, setIsOpen }) {
 
     const handleObjectPropChange = (key, value) => {
         if (selectedObjectId) {
-            updateObject(selectedObjectId, { [key]: value });
+            const updates = { [key]: value };
+            if (key === 'maxWidth' && selectedObject?.type === 'text-area') {
+                const isVertical = ['R', 'B'].includes(selectedObject.orientation);
+                updates[isVertical ? 'height' : 'width'] = value;
+            }
+            if (key === 'orientation' && selectedObject?.type === 'text-area') {
+                const isVertical = ['R', 'B'].includes(value);
+                updates.maxWidth = isVertical ? selectedObject.height : selectedObject.width;
+            }
+            updateObject(selectedObjectId, updates);
         }
     };
 

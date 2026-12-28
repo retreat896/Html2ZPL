@@ -146,6 +146,16 @@ body {
   color: rgb(var(--theme-brand-6));
 }
 
+.home-attribution-card {
+  max-width: 620px;
+  margin-top: 8px;
+  padding: 20px 22px;
+  border: 1px solid rgb(var(--theme-border));
+  border-radius: 8px;
+  background: rgb(var(--theme-page));
+  box-shadow: var(--theme-shadow-panel);
+}
+
 .home-self-host {
   color: rgb(var(--theme-neutral-0));
   background: rgb(var(--theme-ink));

@@ -29,6 +29,18 @@ export default function PropertiesRenderer({ object, onChange, schema }) {
                         />
                     </div>
                 );
+            case 'text-area':
+                return (
+                    <div key={name} className="space-y-1">
+                        <label className={labelClasses}>{label}</label>
+                        <textarea
+                            value={object[name] || ''}
+                            onChange={(e) => onChange(name, e.target.value)}
+                            className={`${commonClasses} min-h-24 resize-y`}
+                            rows={4}
+                        />
+                    </div>
+                );
             case 'number':
                 return (
                     <div key={name} className="space-y-1">

@@ -2,10 +2,12 @@ import React from 'react';
 import LabelObject from '../../classes/LabelObject';
 import { useProject } from '../../context/ProjectContext';
 import { ZPL_FONT_0_CAP_HEIGHT } from '../../constants/editor';
+import { calculateSnappedFontSize, snap } from '../../utils/resizeUtils';
 
 const labelFontTransforms = new Map();
 // Font 0 strokes match the bold face of the condensed preview font.
 const LABEL_FONT_WEIGHT = 700;
+const DEFAULT_TEXT_FONT_SIZE = 30;
 
 // Maps the HTML font's cap top and baseline onto Font 0's within a line-height: 1 box.
 const getLabelFontTransform = () => {
@@ -30,7 +32,7 @@ export class TextObject extends LabelObject {
         super('text', props);
         this.text = props.text || 'New Text';
         this.font = props.font || '0'; // ZPL font 0
-        this.fontSize = props.fontSize || 30;
+        this.fontSize = props.fontSize || DEFAULT_TEXT_FONT_SIZE;
         this.fontWidth = props.fontWidth || 0;
         this.orientation = props.orientation || 'N'; // N, R, I, B
         this.width = props.width || 0;
@@ -38,7 +40,7 @@ export class TextObject extends LabelObject {
     }
 
     static fromDrag({ rect }) {
-        return { x: rect.x, y: rect.y, fontSize: Math.max(5, Math.round(rect.height)) };
+        return { x: rect.x, y: rect.y, fontSize: DEFAULT_TEXT_FONT_SIZE };
     }
 
     toZPL(index, templateValues = {}) {
@@ -171,14 +173,33 @@ export class TextObject extends LabelObject {
             }
         }
 
-        newProps.fontSize = Math.max(5, newFontSize);
+        if (snapToGrid) {
+            const desiredWidth = contentWidth * (newFontSize / baseFontSize);
+            const desiredHeight = contentHeight * (newFontSize / baseFontSize);
+            const boxWidth = snap(desiredWidth, gridSize);
+            const boxHeight = snap(desiredHeight, gridSize);
 
-        // Grid snapping for TL position
-        if (handle === 'tl' && snapToGrid && newProps.x !== undefined) {
-            const snap = (val, grid) => Math.round(val / grid) * grid;
-            newProps.x = snap(newProps.x, gridSize);
-            newProps.y = snap(newProps.y, gridSize);
+            newFontSize = calculateSnappedFontSize({
+                desiredFontSize: newFontSize,
+                baseFontSize,
+                contentWidth,
+                contentHeight,
+                boxWidth,
+                boxHeight,
+                gridSize,
+            });
+
+            if (handle === 'tl') {
+                const brX = initialProps.x + initialProps.domWidth;
+                const brY = initialProps.y + initialProps.domHeight;
+                const fittedWidth = contentWidth * (newFontSize / baseFontSize);
+                const fittedHeight = contentHeight * (newFontSize / baseFontSize);
+                newProps.x = snap(brX - fittedWidth, gridSize);
+                newProps.y = snap(brY - fittedHeight, gridSize);
+            }
         }
+
+        newProps.fontSize = Math.max(5, newFontSize);
 
         return newProps;
     }

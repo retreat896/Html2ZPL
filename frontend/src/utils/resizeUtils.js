@@ -9,6 +9,41 @@ export const snap = (value, gridSize) => {
 };
 
 /**
+ * Finds a font size that is a grid increment and fits the proposed text box.
+ * @param {object} params
+ * @returns {number}
+ */
+export const calculateSnappedFontSize = ({
+    desiredFontSize,
+    baseFontSize,
+    contentWidth,
+    contentHeight,
+    boxWidth,
+    boxHeight,
+    gridSize,
+}) => {
+    const minimum = 5;
+    const grid = Math.max(1, gridSize);
+    const base = Math.max(1, baseFontSize);
+    const width = Math.max(1, contentWidth);
+    const height = Math.max(1, contentHeight);
+    const availableWidth = Math.max(grid, boxWidth);
+    const availableHeight = Math.max(grid, boxHeight);
+
+    const nearest = Math.max(minimum, Math.round(desiredFontSize / grid) * grid);
+
+    const fittingScale = Math.min(availableWidth / width, availableHeight / height);
+    const largestFitting = Math.max(minimum, Math.floor((base * fittingScale) / grid) * grid);
+
+    const nearestFits =
+        (width * (nearest / base) <= availableWidth + 0.01) &&
+        (height * (nearest / base) <= availableHeight + 0.01);
+
+    if (nearestFits) return nearest;
+    return largestFitting;
+};
+
+/**
  * Confines a rectangle to the label boundaries.
  * @param {object} rect - { x, y, width, height }
  * @param {object} labelDim - { width, height }
