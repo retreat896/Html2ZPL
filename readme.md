@@ -1,5 +1,7 @@
 # ZPL GUI Editor V2 ![Status: Development](https://img.shields.io/badge/Status-Development-yellow?style=flat&logo=visualstudiocode&logoColor=white)
 
+<h2 align="center"><a href="https://zpl.retreat896.com">Open the Live Demo</a></h2>
+
 ![HTML2ZPL editor preview with an imported shipping label](https://raw.githubusercontent.com/retreat896/Html2ZPL/readme-assets/HomePagePreview.png)
 
 Label previews and ZPL rendering are powered by [zpl-renderer-js](https://github.com/Fabrizz/zpl-renderer-js) from Fabrizz.
@@ -58,7 +60,7 @@ The project is under active development and may contain bugs or incomplete featu
 
 ## Live Demo 
 
-See [Live Demo](https://html2zpl.vercel.app/) for the current working example of the editor. I would suggest turning off HTML objects in the settings to avoid the overlap of the preview. 
+See [Live Demo](https://zpl.retreat896.com) for the current working example of the editor. I would suggest turning off HTML objects in the settings to avoid the overlap of the preview.
 
 ## Features
 
